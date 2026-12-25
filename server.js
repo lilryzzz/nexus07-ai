@@ -14,9 +14,27 @@ const __dirname = path.dirname(
   fileURLToPath(import.meta.url)
 );
 
+// Configurações
 app.use(express.json({ limit: "1mb" }));
-app.use(express.static(path.join(__dirname, "public")));
 
+// Entrega os arquivos do aplicativo
+app.get("/", (req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
+
+app.get("/icon.svg", (req, res) => {
+  res.sendFile(path.join(__dirname, "icon.svg"));
+});
+
+app.get("/manifest.webmanifest", (req, res) => {
+  res.sendFile(path.join(__dirname, "manifest.webmanifest"));
+});
+
+app.get("/sw.js", (req, res) => {
+  res.sendFile(path.join(__dirname, "sw.js"));
+});
+
+// Verifica o servidor
 app.get("/api/status", (req, res) => {
   res.json({
     ok: true,
@@ -24,13 +42,14 @@ app.get("/api/status", (req, res) => {
   });
 });
 
+// Comunicação com a inteligência artificial
 app.post("/api/chat", async (req, res) => {
   try {
     const key = process.env.GEMINI_API_KEY;
 
     if (!key) {
       return res.status(503).json({
-        error: "API Gemini não configurada."
+        error: "API Gemini não configurada no servidor."
       });
     }
 
@@ -38,41 +57,48 @@ app.post("/api/chat", async (req, res) => {
       messages = [],
       instructions = "",
       memories = []
-    } = req.body;
+    } = req.body || {};
 
-    const contents = messages.slice(-24).map(m => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: String(m.content || "") }]
-    }));
-
-    if (!contents.length) {
+    if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({
         error: "Envie uma mensagem."
       });
     }
 
-    const knowledge = memories.map(m =>
-      `${m.question}: ${m.answer}`
-    ).join("\n");
+    const contents = messages.slice(-24).map(m => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{
+        text: String(m.content || "")
+      }]
+    }));
+
+    const knowledge = Array.isArray(memories)
+      ? memories.map(m =>
+          `${m.question || ""}: ${m.answer || ""}`
+        ).join("\n")
+      : "";
 
     const system = `
-Você é o NEXUS 07, um assistente pessoal de IA.
+Você é o NEXUS 07, um assistente pessoal de inteligência artificial.
+
 Converse em português brasileiro.
-Siga as instruções e conhecimentos ensinados pelo usuário.
+Seja inteligente, prestativo e natural.
+Siga as instruções e os conhecimentos ensinados pelo usuário.
 
 PERSONALIDADE:
-${instructions}
+${String(instructions)}
 
 MEMÓRIA:
 ${knowledge}
 `;
 
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${key}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
       {
         method: "POST",
         headers: {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+          "x-goog-api-key": key
         },
         body: JSON.stringify({
           systemInstruction: {
@@ -90,8 +116,10 @@ ${knowledge}
     const data = await response.json();
 
     if (!response.ok) {
+      console.error("Erro Gemini:", data.error);
+
       return res.status(502).json({
-        error: data.error?.message || "Erro no Gemini."
+        error: data.error?.message || "Erro ao consultar o Gemini."
       });
     }
 
@@ -99,17 +127,24 @@ ${knowledge}
       ?.map(p => p.text || "")
       .join("");
 
-    res.json({
-      answer: answer || "Não recebi uma resposta."
-    });
+    if (!answer) {
+      return res.status(502).json({
+        error: "O Gemini não retornou uma resposta."
+      });
+    }
+
+    return res.json({ answer });
 
   } catch (error) {
-    res.status(500).json({
-      error: "Erro interno ao conectar com a IA."
+    console.error("Erro no servidor:", error);
+
+    return res.status(500).json({
+      error: "Erro interno ao conectar com a inteligência artificial."
     });
   }
 });
 
+// Inicialização
 app.listen(PORT, () => {
   console.log(`NEXUS 07 online na porta ${PORT}`);
 });
